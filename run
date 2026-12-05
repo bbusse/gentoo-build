@@ -143,7 +143,8 @@ fi
 case "${ARCH}" in
 arm64)
     QEMU_BIN="qemu-system-aarch64"
-    QEMU_MACHINE="virt"
+    # GICv2/3, low ECAM cause issues e.g. with 9front (but not only)
+    QEMU_MACHINE="virt,gic-version=max,highmem-ecam=off"
     QEMU_CPU="max"
     FIRMWARE_CODE_NAMES=(edk2-aarch64-code.fd AAVMF_CODE.fd QEMU_EFI.fd)
     FIRMWARE_VARS_NAMES=(edk2-arm-vars.fd AAVMF_VARS.fd QEMU_VARS.fd)
