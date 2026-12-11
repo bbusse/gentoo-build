@@ -147,9 +147,10 @@ arm64)
     QEMU_MACHINE="virt,gic-version=max,highmem-ecam=off"
     QEMU_CPU="max"
     FIRMWARE_CODE_NAMES=(edk2-aarch64-code.fd AAVMF_CODE.fd QEMU_EFI.fd)
-    FIRMWARE_VARS_NAMES=(edk2-arm-vars.fd AAVMF_VARS.fd QEMU_VARS.fd)
-    DISK_DEVICE_ARGS=(-device "virtio-blk-pci,drive=disk0,romfile=")
-    EXTRA_DISK_DEVICE_ARGS=(-device "virtio-blk-pci,drive=disk1,romfile=")
+    FIRMWARE_VARS_NAMES=(edk2-aarch64-vars.fd edk2-arm-vars.fd AAVMF_VARS.fd QEMU_VARS.fd)
+    # 9front's 9qemu finds no sdF0 on a transitional virtio disk
+    DISK_DEVICE_ARGS=(-device "virtio-blk-pci,drive=disk0,romfile=,disable-legacy=on")
+    EXTRA_DISK_DEVICE_ARGS=(-device "virtio-blk-pci,drive=disk1,romfile=,disable-legacy=on")
     GLOBAL_ARGS=(-global "virtio-pci.romfile=")
     GPU_DEVICE_GL="virtio-gpu-gl-pci"
     GPU_DEVICE_STD="virtio-gpu-pci"
