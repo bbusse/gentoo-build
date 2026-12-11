@@ -70,6 +70,7 @@ fi
 # No valid tarball provided -- fetch the current stage3 from Gentoo mirrors.
 case "${SUBARCH}" in
 armv*) rel_arch=arm ;;
+rv64_*) rel_arch=riscv ;;
 *) rel_arch="${SUBARCH}" ;;
 esac
 url_base="https://distfiles.gentoo.org/releases/${rel_arch}/autobuilds"
@@ -202,7 +203,7 @@ RUN emerge --quiet --oneshot --update sys-apps/portage
 # what is missing and leaves the seed's own versions alone.  USE requirements
 # (util-linux[python] above) are still honoured: emerge rebuilds a package
 # whose installed USE cannot satisfy a dependency atom
-RUN case "${SUBARCH}" in armv*) kw=arm ;; *) kw="${SUBARCH}" ;; esac && \
+RUN case "${SUBARCH}" in armv*) kw=arm ;; rv64_*) kw=riscv ;; *) kw="${SUBARCH}" ;; esac && \
     ACCEPT_KEYWORDS="~${kw}" emerge --quiet dev-util/catalyst sys-fs/squashfs-tools-ng
 
 RUN python3 - <<'PYFIX'

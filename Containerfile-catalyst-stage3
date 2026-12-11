@@ -21,7 +21,8 @@
 ARG CATALYST_IMAGE=gentoo-catalyst:latest
 ARG SUBARCH=amd64
 # Empty by default and derived from SUBARCH below; override for a non-default
-# profile (hardened, musl, llvm). The 23.0 profiles exist for amd64 and arm64
+# profile (hardened, musl, llvm). The 23.0 profiles exist for amd64, arm64,
+# arm and riscv
 ARG PROFILE=
 ARG JOBS=4
 ARG SLIM=0
@@ -47,6 +48,7 @@ CONF
 
 case "${SUBARCH}" in
 armv7a_hardfp) PROFILE="${PROFILE:-default/linux/arm/23.0/armv7a_hf}" ;;
+rv64_*) PROFILE="${PROFILE:-default/linux/riscv/23.0/rv64/${SUBARCH#rv64_}}" ;;
 *) PROFILE="${PROFILE:-default/linux/${SUBARCH}/23.0}" ;;
 esac
 
