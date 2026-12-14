@@ -16,13 +16,14 @@
 #     -f Containerfile-catalyst-stage3 -t gentoo-stage3:local .
 #
 # SUBARCH and PROFILE must match the seed baked into the catalyst image; an
-# arm64 seed with an amd64 profile fails inside the chroot, not here
+# arm64 seed with an amd64 profile fails inside the chroot, not here. The
+# init system has to match as well, the seed is a systemd stage3
 
 ARG CATALYST_IMAGE=gentoo-catalyst:latest
 ARG SUBARCH=amd64
-# Empty by default and derived from SUBARCH below; override for a non-default
-# profile (hardened, musl, llvm). The 23.0 profiles exist for amd64, arm64,
-# arm and riscv
+# Empty by default and derived from SUBARCH below as the systemd profile;
+# override for a non-default one (no-multilib, hardened, musl, llvm). The 23.0
+# systemd profiles exist for amd64, arm64, arm and riscv
 ARG PROFILE=
 ARG JOBS=4
 ARG SLIM=0
@@ -47,9 +48,9 @@ compression_mode = "xz"
 CONF
 
 case "${SUBARCH}" in
-armv7a_hardfp) PROFILE="${PROFILE:-default/linux/arm/23.0/armv7a_hf}" ;;
-rv64_*) PROFILE="${PROFILE:-default/linux/riscv/23.0/rv64/${SUBARCH#rv64_}}" ;;
-*) PROFILE="${PROFILE:-default/linux/${SUBARCH}/23.0}" ;;
+armv7a_hardfp) PROFILE="${PROFILE:-default/linux/arm/23.0/armv7a_hf/systemd}" ;;
+rv64_*) PROFILE="${PROFILE:-default/linux/riscv/23.0/rv64/${SUBARCH#rv64_}/systemd}" ;;
+*) PROFILE="${PROFILE:-default/linux/${SUBARCH}/23.0/systemd}" ;;
 esac
 
 snap=""

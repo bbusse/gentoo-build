@@ -1,6 +1,20 @@
+ARG TARGET_ARCH
+# The stage3 build-stage3 pushed for TARGET_ARCH, an image holding nothing
+# but /stage3.tar.xz. Set it for a stage3 in another registry
+ARG STAGE3_IMAGE=ghcr.io/bbusse/gentoo-stage3-${TARGET_ARCH}:latest
+
 FROM gentoo/portage:latest as portage
-#FROM gentoo/stage3-amd64-systemd:latest
-FROM gentoo/stage3:systemd
+FROM ${STAGE3_IMAGE} AS stage3
+
+# GNU tar, busybox's drops the xattrs file capabilities live in
+FROM alpine AS stage3-root
+RUN apk add --no-cache tar xz
+COPY --from=stage3 /stage3.tar.xz /stage3.tar.xz
+RUN mkdir /stage3root && \
+    tar -xpf /stage3.tar.xz --xattrs-include='*.*' --numeric-owner -C /stage3root
+
+FROM scratch
+COPY --from=stage3-root /stage3root/ /
 ARG TARGET_ARCH
 ARG TARGET_FLAVOUR
 LABEL maintainer="Björn Busse <bj.rn@baerlin.eu>"
