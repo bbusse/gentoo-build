@@ -1,0 +1,256 @@
+---
+# SPDX-FileCopyrightText: Björn Busse <bj.rn@baerlin.eu>
+# SPDX-License-Identifier: BSD-3-Clause
+
+name: Build Catalyst Container
+
+# Unconditional: the stage3 build consumes this image from the registry, so
+# it has to be present and current there. An arch with no stage3 of its own
+# yet is seeded from Gentoo's and gets its stage3 built right after.
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - '**'
+  workflow_dispatch:
+    inputs:
+      snapshot_date:
+        description: >-
+          Portage snapshot to sync, as yyyymmdd. When omitted the current
+          snapshot is fetched, so the same recipe can yield a different
+          image on a different day.
+        required: false
+        default: ''
+      seed:
+        description: >-
+          Seed of the builder and of the stage3 built with it. stage3 takes
+          the stage3 build-stage3 pushed for the arch, gentoo Gentoo's current
+          official systemd stage3, which is only for bootstrapping an arch
+          that has no stage3 of its own yet. auto takes stage3 where the
+          registry has one and gentoo elsewhere.
+        type: choice
+        default: auto
+        options:
+          - auto
+          - stage3
+          - gentoo
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # Which of this forge's arches have a stage3 in the registry. Only a 404
+  # counts as missing, any other answer stops the run rather than seed from
+  # Gentoo by mistake
+  seeds:
+    name: Resolve seeds
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'riscv64' }}
+    outputs:
+      seed: ${{ steps.seeds.outputs.seed }}
+      missing: ${{ steps.seeds.outputs.missing }}
+    steps:
+      - name: Look up the stage3 images
+        id: seeds
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#*://}"
+          host="${host%%/*}"
+          if [ "$host" = github.com ]; then
+              host=ghcr.io
+              arches="amd64 arm64 arm"
+          else
+              arches="riscv64"
+          fi
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          accept='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json'
+
+          # The credentials go to curl on stdin, not on its command line.
+          # ghcr wants a bearer token for the repository, Forgejo takes the
+          # basic credentials
+          status() {
+              repo="$owner/gentoo-stage3-$1"
+              if [ "$host" = ghcr.io ]; then
+                  token="$(printf 'user = "%s:%s"\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" |
+                      curl -sf -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull" |
+                      sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+                  printf 'header = "Authorization: Bearer %s"\n' "$token"
+              else
+                  printf 'user = "%s:%s"\n' "$REGISTRY_USER" "$REGISTRY_TOKEN"
+              fi | curl -s -K - -o /dev/null -w '%{http_code}' -I -H "Accept: $accept" \
+                  "https://$host/v2/$repo/manifests/latest"
+          }
+
+          seed=""
+          missing=""
+          for arch in $arches; do
+              code="$(status "$arch")"
+              case "$code" in
+              200) s=stage3 ;;
+              404) s=gentoo
+                   missing="$missing${missing:+ }$arch" ;;
+              *)   echo "::error::$host/$owner/gentoo-stage3-$arch:latest answers $code"
+                   exit 1 ;;
+              esac
+              echo "$arch: $code, seed $s"
+              seed="$seed${seed:+, }\"$arch\": \"$s\""
+          done
+          echo "seed={$seed}" >>"$GITHUB_OUTPUT"
+          echo "missing=$missing" >>"$GITHUB_OUTPUT"
+
+  # Deliberately not container-build-push.yml: its build_args are a static
+  # string, so JOBS cannot be $(nproc), and it exposes no job timeout.
+  # Catalyst emerges perl, util-linux and Catalyst itself from source, so both
+  # matter here.
+  #
+  # The job name deliberately avoids a "Build " prefix: the stage4 pipeline's
+  # gates wait on check runs matching '^Build ' / '^(Build|Extract) ', and a
+  # catalyst build that can run for two hours must not hold those up.
+  catalyst:
+    name: Catalyst (${{ matrix.arch }})
+    needs: seeds
+    strategy:
+      fail-fast: false
+      matrix:
+        # arch names the images and artifacts, subarch is Catalyst's, host
+        # is the runner's own arch, armv7 hard float builds natively on an
+        # arm64 runner. GitHub has no riscv64 runner and the Forgejo instance
+        # only that one, so each forge takes its own legs
+        include: >-
+          ${{ fromJSON(github.server_url == 'https://github.com' && '[
+            {"arch": "amd64", "subarch": "amd64", "host": "amd64", "runner": "ubuntu-latest", "timeout": 180},
+            {"arch": "arm64", "subarch": "arm64", "host": "arm64", "runner": "ubuntu-24.04-arm", "timeout": 180},
+            {"arch": "arm", "subarch": "armv7a_hardfp", "host": "arm64", "runner": "ubuntu-24.04-arm", "timeout": 180}
+          ]' || '[
+            {"arch": "riscv64", "subarch": "rv64_lp64d", "host": "riscv64", "runner": "riscv64", "timeout": 600}
+          ]') }}
+    runs-on: ${{ matrix.runner }}
+    # amd64 took 103 minutes on 2026-10-03, arm64 59, armv7 is untried
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The runner's podman 4.9 does not parse the RUN heredocs in the
+      # Containerfiles, the RUN comes out empty and the next line is read as
+      # an instruction. podman-static ships current podman with crun, conmon
+      # and netavark for both runner arches, pinned by checksum. Ubuntu 24.04
+      # lets only AppArmor-profiled binaries create user namespaces and the
+      # distro profile covers /usr/bin/podman alone, so lift the restriction
+      # for the rootless build
+      - name: Install current podman
+        if: ${{ github.server_url == 'https://github.com' }}
+        env:
+          ARCH: ${{ matrix.host }}
+          VERSION: v6.1.3
+          SHA256_AMD64: dcfff14eae60569653c21eed75c96e5fd4140f23448637bc6e0ee75a12e1267a
+          SHA256_ARM64: 3c90aebf0ca901c1b1f198a4905bed3fd89110f2670348d5b92281ff14a94c2d
+        run: |
+          set -eu
+          case "$ARCH" in
+          amd64) sha="$SHA256_AMD64" ;;
+          arm64) sha="$SHA256_ARM64" ;;
+          *)
+              echo "no podman-static build for $ARCH" >&2
+              exit 1
+              ;;
+          esac
+          curl -fsSL -o podman.tar.gz \
+              "https://github.com/mgoltzsche/podman-static/releases/download/$VERSION/podman-linux-$ARCH.tar.gz"
+          echo "$sha  podman.tar.gz" | sha256sum -c -
+          tar -xzf podman.tar.gz
+          sudo cp -r "podman-linux-$ARCH/usr" "podman-linux-$ARCH/etc" /
+          rm -rf podman.tar.gz "podman-linux-$ARCH"
+          # podman looks for crun in /usr/bin first and finds the runner's
+          # old one, which rejects the OCI spec version podman 6 writes.
+          # conmon and the network helpers already resolve to the static ones
+          sudo mkdir -p /etc/containers/containers.conf.d
+          printf '[engine]\nruntime = "crun"\n\n[engine.runtimes]\ncrun = ["/usr/local/bin/crun"]\n' |
+              sudo tee /etc/containers/containers.conf.d/50-podman-static.conf >/dev/null
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          podman --version
+
+      # 32 bit ARM has to run natively: @system under qemu outlasts the job
+      # limit many times over. Not every arm64 runner host executes AArch32,
+      # so drop any qemu handler and check, a rerun usually lands on one that
+      # does
+      - name: Check the runner executes 32 bit ARM natively
+        if: ${{ matrix.arch == 'arm' }}
+        run: |
+          set -eu
+          if [ -e /proc/sys/fs/binfmt_misc/qemu-arm ]; then
+              echo -1 | sudo tee /proc/sys/fs/binfmt_misc/qemu-arm >/dev/null
+          fi
+          if ! machine="$(podman run --rm --platform linux/arm/v7 docker.io/library/alpine:3 uname -m 2>&1)"; then
+              echo "::error::this runner cannot execute 32 bit ARM: ${machine}" >&2
+              exit 1
+          fi
+          echo "32 bit ARM runs natively, uname -m says ${machine}"
+
+      # ghcr on GitHub, the registry of the Forgejo instance running the job
+      - name: Resolve images
+        id: image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#*://}"
+          host="${host%%/*}"
+          if [ "$host" = github.com ]; then
+              host=ghcr.io
+          fi
+          # Registry paths are lowercase, owner names need not be
+          registry="$host/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          echo "registry=$registry" >>"$GITHUB_OUTPUT"
+          echo "CATALYST_IMAGE=$registry/gentoo-catalyst-$ARCH:latest" >>"$GITHUB_ENV"
+          echo "STAGE3_IMAGE=$registry/gentoo-stage3-$ARCH:latest" >>"$GITHUB_ENV"
+
+      - name: Log in to the registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: |
+          set -eu
+          printf '%s' "$REGISTRY_TOKEN" |
+              podman login "${CATALYST_IMAGE%%/*}" -u "$REGISTRY_USER" --password-stdin
+
+      # A push has no inputs, it takes the seed the registry has for the arch.
+      # --pull=newer, a stage3 pulled by an earlier build must not stand in
+      # for the one pushed since
+      - name: Build catalyst
+        env:
+          SUBARCH: ${{ matrix.subarch }}
+          SNAPSHOT_DATE: ${{ inputs.snapshot_date }}
+          SEED: ${{ (inputs.seed == 'stage3' || inputs.seed == 'gentoo') && inputs.seed || fromJSON(needs.seeds.outputs.seed)[matrix.arch] }}
+        run: |
+          set -eu
+          podman build \
+            --pull=newer \
+            --build-arg SEED="$SEED" \
+            --build-arg STAGE3_IMAGE="$STAGE3_IMAGE" \
+            --build-arg SUBARCH="$SUBARCH" \
+            --build-arg JOBS="$(nproc)" \
+            --build-arg SNAPSHOT_DATE="$SNAPSHOT_DATE" \
+            -f Containerfile-catalyst \
+            -t "$CATALYST_IMAGE" .
+
+      - name: Push
+        if: ${{ github.event_name != 'pull_request' }}
+        run: podman push "$CATALYST_IMAGE"
+
+  # The arches seeded from Gentoo get their own stage3 now, built with the
+  # catalyst images just pushed. A leg whose catalyst failed fails here too
+  stage3:
+    name: Bootstrap stage3
+    needs: [seeds, catalyst]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.seeds.outputs.missing != '' }}
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/build-stage3.yml
+    with:
+      arches: ${{ needs.seeds.outputs.missing }}
