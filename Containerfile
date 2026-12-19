@@ -24,7 +24,8 @@ LABEL org.opencontainers.image.source=https://github.com/bbusse/gentoo-build
 COPY --from=portage /var/db/repos/gentoo /var/db/repos/gentoo
 
 RUN mkdir -p /etc/portage/package.use && \
-    mkdir -p /etc/portage/package.unmask /etc/portage/package.mask
+    mkdir -p /etc/portage/package.unmask /etc/portage/package.mask \
+        /etc/portage/package.accept_keywords /etc/portage/env
 
 COPY emerge.sh /usr/local/bin
 
@@ -37,7 +38,7 @@ RUN curl -L "https://github.com/bbusse/gentoo-config/archive/refs/heads/${GENTOO
     cp /tmp/gentoo-config/package.use /etc/portage/package.use/ && \
     cp /tmp/gentoo-config/package.use.hwaccel /etc/portage/ && \
     cp /tmp/gentoo-config/package.use.hwaccel-amd64 /etc/portage/ && \
-    cp -r /tmp/gentoo-config/env /etc/portage/env && \
+    cp -r /tmp/gentoo-config/env/. /etc/portage/env/ && \
     cp /tmp/gentoo-config/package.env.arm64 /etc/portage/ && \
     cp -r /tmp/gentoo-config/profile.arm64 /etc/portage/ && \
     cp /tmp/gentoo-config/package.unmask/* /etc/portage/package.unmask/ && \
