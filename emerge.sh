@@ -61,9 +61,20 @@ main() {
     # otherwise stops the sway flavours dead. image-builder's chroot merge
     # carries the same flags for the same reason
 
+    # The ebuilds of k3s (@containers) and refind-bin (@essentials) install
+    # upstream's prebuilt binaries. Upstream builds none for riscv64
+    local exclude
+    exclude=""
+    case "$(uname -m)" in
+    riscv64)
+        exclude="--exclude sys-cluster/k3s --exclude sys-boot/refind-bin"
+        ;;
+    esac
+
+    # shellcheck disable=SC2086
     case "${target_flavour}" in
     containeros)
-        emerge -qv \
+        emerge -qv ${exclude} \
             --jobs "${emerge_jobs}" \
             --load-average "${emerge_load}" \
             --newuse --update \
@@ -77,7 +88,7 @@ main() {
             @net
         ;;
     k8s)
-        emerge -qv \
+        emerge -qv ${exclude} \
             --jobs "${emerge_jobs}" \
             --load-average "${emerge_load}" \
             --newuse --update \
@@ -109,7 +120,7 @@ main() {
             ;;
         esac
 
-        emerge -qv \
+        emerge -qv ${exclude} \
             --jobs "${emerge_jobs}" \
             --load-average "${emerge_load}" \
             --newuse --update \
@@ -126,7 +137,7 @@ main() {
             @net
         ;;
     sway-virt)
-        emerge -qv \
+        emerge -qv ${exclude} \
             --jobs "${emerge_jobs}" \
             --load-average "${emerge_load}" \
             --newuse --update \
