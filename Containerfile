@@ -3,7 +3,7 @@ ARG TARGET_ARCH
 # but /stage3.tar.xz. Set it for a stage3 in another registry
 ARG STAGE3_IMAGE=ghcr.io/bbusse/gentoo-stage3-${TARGET_ARCH}:latest
 
-FROM gentoo/portage:latest as portage
+FROM docker.io/gentoo/portage:latest as portage
 FROM ${STAGE3_IMAGE} AS stage3
 
 # GNU tar, busybox's drops the xattrs file capabilities live in
