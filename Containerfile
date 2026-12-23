@@ -10,8 +10,10 @@ FROM ${STAGE3_IMAGE} AS stage3
 FROM alpine AS stage3-root
 RUN apk add --no-cache tar xz
 COPY --from=stage3 /stage3.tar.xz /stage3.tar.xz
+# Device nodes can only be created by root, containers get their own /dev
 RUN mkdir /stage3root && \
-    tar -xpf /stage3.tar.xz --xattrs-include='*.*' --numeric-owner -C /stage3root
+    tar -xpf /stage3.tar.xz --exclude='./dev/*' --xattrs-include='*.*' \
+        --numeric-owner -C /stage3root
 
 FROM scratch
 COPY --from=stage3-root /stage3root/ /
