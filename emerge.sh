@@ -61,6 +61,10 @@ main() {
     # otherwise stops the sway flavours dead. image-builder's chroot merge
     # carries the same flags for the same reason
 
+    # vim generates its Wayland protocols with wayland-scanner, its ebuild
+    # does not depend on it
+    emerge -qv --oneshot --noreplace dev-util/wayland-scanner
+
     # The ebuilds of k3s (@containers) and refind-bin (@essentials) install
     # upstream's prebuilt binaries. Upstream builds none for riscv64
     local exclude
