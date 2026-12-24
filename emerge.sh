@@ -5,7 +5,7 @@ set -eo pipefail
 # Remove the binpkgs no installed package came from, the seed's leftovers,
 # so the stage4 tarball holds what this build installed and nothing older
 prune_binpkgs() {
-    find /var/cache/binpkgs -name '*.gpkg.tar' | awk -F/ '
+    find "${PKGDIR}" -name '*.gpkg.tar' | awk -F/ '
     {
         f = $NF
         sub(/\.gpkg\.tar$/, "", f)
@@ -53,12 +53,21 @@ main() {
         ;;
     esac
 
-    # Binpkgs of the last published stage4 of this flavour, mounted by
-    # image-builder. --usepkg installs those whose USE and deps still match
-    if [ -f /var/cache/binpkgs-seed/Packages ]; then
-        mkdir -p /var/cache/binpkgs
-        cp -a /var/cache/binpkgs-seed/. /var/cache/binpkgs/
+    # Portage writes its binpkgs to a cache mount, see the Containerfile. They
+    # outlive a failed build and the next one of this flavour installs them
+    export PKGDIR
+    PKGDIR="/var/cache/binpkgs-cache/${target_flavour}-$(uname -m)"
+    mkdir -p "${PKGDIR}"
+
+    # Without any, start from the binpkgs of the last published stage4 of this
+    # flavour, mounted by image-builder. --usepkg installs those whose USE and
+    # deps still match
+    if [ ! -f "${PKGDIR}/Packages" ] && [ -f /var/cache/binpkgs-seed/Packages ]; then
+        cp -a /var/cache/binpkgs-seed/. "${PKGDIR}/"
     fi
+    # emerge trusts the index and fails on a listed binpkg that is gone, the
+    # host cleans up files in the cache that were not used for long
+    emaint binhost --fix
 
     # --newuse --update reconciles USE differences against what the stage3
     # already has installed instead of erroring out on a slot conflict. rust
@@ -80,6 +89,8 @@ main() {
         ;;
     esac
 
+    # --keep-going builds what does not depend on a failed package, so one run
+    # reports every failure and caches the rest. emerge still fails at the end
     # shellcheck disable=SC2086
     case "${target_flavour}" in
     containeros)
@@ -88,6 +99,7 @@ main() {
             --load-average "${emerge_load}" \
             --newuse --update \
             --usepkg \
+            --keep-going \
             --buildpkg \
             --buildpkg-exclude \
             "virtual/* \
@@ -102,6 +114,7 @@ main() {
             --load-average "${emerge_load}" \
             --newuse --update \
             --usepkg \
+            --keep-going \
             --buildpkg \
             --buildpkg-exclude \
             "virtual/* \
@@ -134,6 +147,7 @@ main() {
             --load-average "${emerge_load}" \
             --newuse --update \
             --usepkg \
+            --keep-going \
             --buildpkg \
             --buildpkg-exclude \
             "virtual/* \
@@ -151,6 +165,7 @@ main() {
             --load-average "${emerge_load}" \
             --newuse --update \
             --usepkg \
+            --keep-going \
             --buildpkg \
             --buildpkg-exclude \
             "virtual/* \
@@ -169,6 +184,10 @@ main() {
     esac
 
     prune_binpkgs
+
+    # The cache mount is not part of the image
+    mkdir -p /var/cache/binpkgs
+    cp -a "${PKGDIR}/." /var/cache/binpkgs/
 }
 
 main "$@"

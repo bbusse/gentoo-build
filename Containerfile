@@ -69,8 +69,10 @@ RUN mkdir -p /etc/portage/repos.conf && \
             "${name}" "${name}" "${url}" > /etc/portage/repos.conf/"${name}".conf; \
     done
 
-# Build
-RUN target_arch="${TARGET_ARCH}" && \
+# Build. The cache mount keeps the binpkgs of a failed build on the host for
+# the next one
+RUN --mount=type=cache,id=gentoo-stage4-binpkgs,target=/var/cache/binpkgs-cache \
+    target_arch="${TARGET_ARCH}" && \
     unset TARGET_ARCH && \
     rm -rf /.git || printf "No .git in /\n" && \
     rm -rf /var/.git || printf "No .git in /var\n" && \
