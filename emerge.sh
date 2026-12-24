@@ -46,6 +46,11 @@ main() {
         mkdir -p /etc/portage/profile
         cp -r /etc/portage/profile.arm64/. /etc/portage/profile/
         ;;
+    riscv64)
+        # One LLVM for all packages, see gentoo-config/profile.riscv64
+        mkdir -p /etc/portage/profile
+        cp -r /etc/portage/profile.riscv64/. /etc/portage/profile/
+        ;;
     esac
 
     # Binpkgs of the last published stage4 of this flavour, mounted by
